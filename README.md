@@ -13,13 +13,13 @@ backend and **Next.js** on the frontend.
 1. **Sign in with GitHub** — OAuth2 login. The backend upserts the user and stores the GitHub
    access token **encrypted at rest**.
 2. **Index a repository** — background workers traverse the Git tree, parse and chunk the code,
-   create embeddings with OpenAI, and store the vectors in **PostgreSQL + pgvector**.
+   create embeddings with Ollama (`nomic-embed-text`), and store the vectors in **PostgreSQL + pgvector**.
 3. **Ask a question** — the most relevant code chunks are retrieved with cosine similarity, and the
-   model answers using only that context, streamed token-by-token to the client over **SSE**.
+   model (`llama3.2`) answers using only that context, streamed token-by-token to the client over **SSE**.
 
 ```
 ┌────────────┐   OAuth2    ┌──────────────────────────┐   embeddings   ┌───────────────────┐
-│  Next.js   │ ──────────▶ │  Spring Boot (REST/SSE)  │ ─────────────▶ │  OpenAI           │
+│  Next.js   │ ──────────▶ │  Spring Boot (REST/SSE)  │ ─────────────▶ │  Ollama           │
 │  client    │ ◀────────── │  RAG pipeline + workers  │ ◀───────────── │  chat + embeddings│
 └────────────┘   tokens    └────────────┬─────────────┘                └───────────────────┘
                                         │ vectors / similarity search
@@ -36,7 +36,7 @@ backend and **Next.js** on the frontend.
 | Layer        | Technology                                                                                   |
 | ------------ | -------------------------------------------------------------------------------------------- |
 | Backend      | Java 17, Spring Boot 4, Spring Web MVC, Spring Data JPA, Spring Security + OAuth2 Client     |
-| AI / RAG     | Spring AI (`gpt-4o-mini` for chat, `text-embedding-3-small` for embeddings), OpenAI           |
+| AI / RAG     | Spring AI with Ollama (`llama3.2` for chat, `nomic-embed-text` for embeddings)                |
 | Database     | PostgreSQL 16 + `pgvector` (cosine similarity vector search)                                  |
 | Auth         | GitHub OAuth2, HTTP-only session cookie                                                       |
 | Frontend     | Next.js 16 (App Router, Turbopack), React 19, TypeScript, Tailwind CSS 4, shadcn/ui           |
@@ -59,7 +59,7 @@ backend and **Next.js** on the frontend.
 │   │   ├── exceptions/              # custom exceptions + global handler
 │   │   ├── repository/              # Spring Data repositories
 │   │   ├── security/                # OAuth2 user service, current-user resolver
-│   │   └── services/                # business logic
+│   │   └── services/                # business logic (github, indexing)
 │   ├── src/main/resources/          # application.properties
 │   └── pom.xml
 ├── client/                          # Next.js frontend
@@ -79,7 +79,7 @@ backend and **Next.js** on the frontend.
 - **Node.js 20+** and npm
 - **Docker** (for PostgreSQL + pgvector)
 - A **GitHub OAuth App** (client id + secret)
-- An **OpenAI API key**
+- An **Ollama** server with the `llama3.2` and `nomic-embed-text` models
 
 ---
 
@@ -113,9 +113,9 @@ has a sensible local default and can be overridden with environment variables:
 | `DB_PASSWORD`             | DB password                                        | `postgres`                                        |
 | `GITHUB_CLIENT_ID`        | GitHub OAuth App client id                         | —                                                |
 | `GITHUB_CLIENT_SECRET`    | GitHub OAuth App client secret                     | —                                                |
-| `OPENAI_API_KEY`          | OpenAI API key                                     | —                                                |
-| `TOKEN_ENCRYPTION_KEY`    | Key used to encrypt GitHub access tokens           | `change-me-...`                                  |
-| `TOKEN_ENCRYPTION_SALT`   | Hex salt for token encryption                      | `5c0744940b5c369b`                               |
+| `OLLAMA_API_KEY`          | Ollama API key (if your server requires one)       | —                                                |
+| `TOKEN_ENCRYPTOR_PASSWORD`| Password used to encrypt GitHub access tokens      | `devpilot-local-encrypt-key-change-me`           |
+| `TOKEN_ENCRYPTOR_SALT`    | Hex salt for token encryption                      | `deadbeefcafebabe`                               |
 | `FRONTEND_URL`            | Frontend origin (OAuth redirect target)            | `http://localhost:3000`                          |
 | `CORS_ALLOWED_ORIGINS`    | Comma-separated allowed CORS origins               | `http://localhost:3000`                          |
 
@@ -152,6 +152,9 @@ Open `http://localhost:3000`.
 | `GET`  | `/oauth2/authorization/github` | Starts the GitHub OAuth2 login flow            |
 | `GET`  | `/api/auth/me`               | Returns the authenticated user's profile         |
 | `POST` | `/api/auth/logout`           | Clears the session                               |
+| `GET`  | `/api/repos?refresh=false`   | Lists stored repos (or syncs from GitHub)        |
+| `GET`  | `/api/repos/{id}`            | Returns one repository                           |
+| `GET`  | `/api/repos/{id}/status`     | Returns indexing progress for a repository       |
 
 ---
 

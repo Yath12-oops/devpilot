@@ -1,9 +1,16 @@
 "use client";
 
+import {RequireAuth} from "@/components/providers/require-auth";
+import {AppShell} from "@/components/layout/app-shell";
+import {RepoDashboard} from "@/components/dashboard/repo-dashboard";
+
+
 export default function DashboardPage() {
   return (
-    <div className="flex min-h-svh">
-      <h1 className="text-2xl font-semibold">Welcome to DevPilot</h1>
-    </div>
+   <RequireAuth>
+      <AppShell hideHeader>
+        <RepoDashboard />
+      </AppShell>
+    </RequireAuth>
   );
 }
