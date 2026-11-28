@@ -80,4 +80,25 @@ public class CodeFileFilter {
 
         return ALLOWED_EXTENSIONS.contains(lowerFileName.substring(dotIndex));
     }
+
+    public String detectLanguage(String path){
+        String lower= path.toLowerCase(Locale.ROOT);
+        String fileName=lower.substring(lower.lastIndexOf('/')+1);
+
+        if("dockerfile".equals(fileName)){
+            return "dockerfile";
+        }
+
+        if("makefile".equals(fileName)){
+            return "makefile";
+        }
+
+        int dot=fileName.lastIndexOf('.');
+        if(dot<0){
+            return "text";
+        }
+
+        return fileName.substring(dot+1);
+        
+    }
 }
