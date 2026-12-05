@@ -31,18 +31,30 @@ backend and **Next.js** on the frontend.
 
 ---
 
+## Dashboard
+
+After signing in, the client exposes:
+
+- **Overview** — repository counts by index status, recent repositories, and a quick guide.
+- **Repositories** — sync from GitHub, search, filter by status (`Pending` / `Indexing` / `Ready` /
+  `Failed`), and start or retry indexing with live progress polling.
+- **Settings** — GitHub identity, workspace/API configuration, and sign out.
+
+---
+
 ## Tech stack
 
-| Layer        | Technology                                                                                   |
-| ------------ | -------------------------------------------------------------------------------------------- |
-| Backend      | Java 17, Spring Boot 4, Spring Web MVC, Spring Data JPA, Spring Security + OAuth2 Client     |
-| AI / RAG     | Spring AI with Ollama (`llama3.2` for chat, `nomic-embed-text` for embeddings)                |
-| Database     | PostgreSQL 16 + `pgvector` (cosine similarity vector search)                                  |
+| Layer        | Technology                                                                                    |
+| ------------ | --------------------------------------------------------------------------------------------- |
+| Backend      | Java 17, Spring Boot 4.1.1, Spring Web MVC, Spring Data JPA, Spring Security + OAuth2 Client  |
+| AI / RAG     | Spring AI 2.0.1 with Ollama (`llama3.2` for chat, `nomic-embed-text` for embeddings)         |
+| Database     | PostgreSQL 16 + `pgvector` (HNSW index, cosine distance)                                      |
+| Indexing     | GitHub REST API (tree + file contents), rate limiting, file filtering, token-based chunking  |
 | Auth         | GitHub OAuth2, HTTP-only session cookie                                                       |
-| Frontend     | Next.js 16 (App Router, Turbopack), React 19, TypeScript, Tailwind CSS 4, shadcn/ui           |
+| Frontend     | Next.js 16 (App Router, Turbopack), React 19, TypeScript, Tailwind CSS 4, shadcn/ui          |
 | Client state | TanStack React Query, `next-themes`                                                           |
 | Infra        | Docker / Docker Compose                                                                       |
-| Build        | Maven (`mvnw` wrapper), npm                                                                   |
+| Build        | Maven (`mvnw` wrapper), npm                                                                    |
 
 ---
 
@@ -53,19 +65,26 @@ backend and **Next.js** on the frontend.
 ├── backend/                         # Spring Boot application
 │   ├── src/main/java/devPilot/backend/
 │   │   ├── config/                  # security, CORS, encryption, async/rest-client beans
-│   │   ├── controllers/             # REST controllers (auth, ...)
+│   │   ├── controllers/             # REST controllers (auth, repos)
 │   │   ├── dto/                     # request/response records
-│   │   ├── entity/                  # JPA entities
+│   │   ├── entity/                  # JPA entities (User, Repository, IndexStatus)
 │   │   ├── exceptions/              # custom exceptions + global handler
 │   │   ├── repository/              # Spring Data repositories
 │   │   ├── security/                # OAuth2 user service, current-user resolver
-│   │   └── services/                # business logic (github, indexing)
+│   │   └── services/
+│   │       ├── ai/                  # RAG settings (top-k, metadata keys, timeouts)
+│   │       ├── github/              # GitHub API client + rate limiter
+│   │       ├── indexing/            # file filter, code chunker, indexing pipeline
+│   │       ├── UserService.java
+│   │       └── RepoService.java
 │   ├── src/main/resources/          # application.properties
 │   └── pom.xml
 ├── client/                          # Next.js frontend
-│   ├── app/                         # App Router pages
-│   ├── components/                  # UI + providers (shadcn/ui)
-│   ├── hooks/                       # custom React hooks
+│   ├── app/                         # App Router pages (landing, login, dashboard)
+│   │   └── dashboard/               # overview, repositories, settings
+│   ├── components/                  # UI, dashboard widgets, providers (shadcn/ui)
+│   ├── hooks/                       # auth + repository React Query hooks
+│   ├── lib/                         # API client, nav config, query keys
 │   └── package.json
 ├── docker/postgres/init-extensions.sql
 └── docker-compose.yml
@@ -119,9 +138,14 @@ has a sensible local default and can be overridden with environment variables:
 | `FRONTEND_URL`            | Frontend origin (OAuth redirect target)            | `http://localhost:3000`                          |
 | `CORS_ALLOWED_ORIGINS`    | Comma-separated allowed CORS origins               | `http://localhost:3000`                          |
 
+Indexing and GitHub tuning live alongside these in `application.properties`:
+`app.indexing.max-file-bytes`, `app.indexing.chunk-size`, `app.indexing.chunk-overlap`, and
+`app.github.api-delay-ms` (pause between GitHub content requests). pgvector dimensions, index type,
+and distance metric are configured under `spring.ai.vectorstore.pgvector.*`.
+
 > ⚠️ **Never commit real secrets.** Provide them through environment variables (or a local,
-> git-ignored file). The `application.properties` committed to this repo contains only development
-> placeholders.
+> git-ignored file). If you are running your own instance, override any development values in
+> `application.properties` with your own via environment variables.
 
 ### 4. Run the backend
 
@@ -154,6 +178,7 @@ Open `http://localhost:3000`.
 | `POST` | `/api/auth/logout`           | Clears the session                               |
 | `GET`  | `/api/repos?refresh=false`   | Lists stored repos (or syncs from GitHub)        |
 | `GET`  | `/api/repos/{id}`            | Returns one repository                           |
+| `POST` | `/api/repos/{id}/index`      | Starts background indexing (returns `202 Accepted`) |
 | `GET`  | `/api/repos/{id}/status`     | Returns indexing progress for a repository       |
 
 ---
@@ -163,7 +188,11 @@ Open `http://localhost:3000`.
 - [x] GitHub OAuth2 login + encrypted token storage
 - [x] PostgreSQL + pgvector infrastructure
 - [x] Secure session handling, CORS, global error handling
-- [ ] Repository traversal + code chunking + embedding/indexing
+- [x] GitHub repo sync (list, tree, file contents) with pagination + rate limiting
+- [x] Repository dashboard: overview metrics, search/filter, indexing progress, settings
+- [x] Code file filtering, language detection, and token-based chunking
+- [x] Embedding + pgvector indexing pipeline (batched, resumable progress, error tracking)
+- [x] Indexing trigger endpoint (`POST /api/repos/{id}/index`) wired to `IndexingService`
 - [ ] RAG retrieval + generation with file/line citations
 - [ ] Streaming (SSE) chat endpoint
 - [ ] Frontend chat UI
